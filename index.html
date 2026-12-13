@@ -1,0 +1,501 @@
+
+
+<!doctype html>
+
+<html lang="ja">
+
+<meta charset="utf-8">
+
+<meta name="viewport" content="width=device-width,initial-scale=1">
+
+<meta name="apple-mobile-web-app-capable" content="yes">
+
+<title>Goli-Tech 現場管理</title>
+
+<style>
+
+*{box-sizing:border-box}
+
+body{font:18px system-ui,sans-serif;background:#edf2ee;margin:0;color:#182b20}
+
+main{max-width:720px;margin:auto;padding:14px}
+
+header,section{padding:20px;border-radius:14px;margin-bottom:14px;background:white}
+
+header{background:#17653e;color:white}
+
+h1,h2{margin:0 0 14px}
+
+label{display:block;margin:12px 0 5px;font-weight:bold}
+
+input,select,button{font:inherit;padding:12px;border:1px solid #aab8af;border-radius:8px;max-width:100%}
+
+input,select{width:100%}
+
+button{background:#17653e;color:white;margin:5px 0;cursor:pointer}
+
+form>button{width:100%}
+
+.dates{display:flex;gap:5px}
+
+.big{font-size:28px;font-weight:bold}
+
+.record{border-top:1px solid #ccc;padding:12px 0}
+
+.record button{margin-right:8px}
+
+#pie{width:190px;height:190px;border-radius:50%;margin:20px auto}
+
+small{display:block}
+
+#status{color:#a32b20}
+
+</style>
+
+<main>
+
+<header>
+
+<h1>Goli-Tech</h1>
+
+株式会社ゴリテック<br>現場・売上管理
+
+</header>
+
+<section>
+
+<h2>現場登録</h2>
+
+<form id="form">
+
+<label>施工日</label>
+
+<div class="dates">
+
+<select id="year"></select>
+
+<select id="mon"></select>
+
+<select id="day"></select>
+
+</div>
+
+<label>現場名・住所</label>
+
+<input id="site" required>
+
+<label>施工種類</label>
+
+<select id="kind">
+
+<option>土台</option>
+
+<option>上棟</option>
+
+<option>フレーミング</option>
+
+<option>その他</option>
+
+</select>
+
+<label>施工金額（税込・円）</label>
+
+<input id="amount" type="number" min="1" step="1" required>
+
+<button id="save">現場を登録する</button>
+
+<button type="button" id="cancel" hidden>編集をキャンセル</button>
+
+</form>
+
+<p id="status" role="alert"></p>
+
+</section>
+
+<section>
+
+<h2>月次売上・収支</h2>
+
+<input id="month" type="month">
+
+<p id="count"></p>
+
+<div>売上合計（税込）</div>
+
+<div class="big" id="total"></div>
+
+<label>支出合計（円）</label>
+
+<input id="expense" type="number" min="0" step="1">
+
+<p>収支差額（概算）</p>
+
+<div class="big" id="profit"></div>
+
+<h2>施工別売上構成</h2>
+
+<div id="pie"></div>
+
+<div id="breakdown"></div>
+
+</section>
+
+<section>
+
+<h2>現場別施工実績</h2>
+
+<div id="records"></div>
+
+</section>
+
+<section>
+
+<h2>バックアップ</h2>
+
+<button id="export">データを書き出す</button>
+
+<label>バックアップから復元（現在のデータを置換）</label>
+
+<input id="import" type="file" accept=".json,application/json">
+
+<small>データはこの端末のブラウザ内に保存します。定期的にバックアップしてください。</small>
+
+</section>
+
+</main>
+
+<script>
+
+const $=id=>document.getElementById(id),
+
+key="golitech-v1",
+
+kinds=["土台","上棟","フレーミング","その他"],
+
+prices=[33000,135000,330000,0],
+
+colors=["#ef9b36","#bf6025","#e7bf50","#8999a5"],
+
+yen=n=>n.toLocaleString("ja-JP")+"円",
+
+pad=n=>String(n).padStart(2,"0");
+
+let data={records:[],expenses:{}},edit=null;
+
+try{
+
+const raw=localStorage.getItem(key);
+
+if(raw)data=JSON.parse(raw)
+
+}catch(e){
+
+$("status").textContent="保存データを読み込めません。"
+
+}
+
+function persist(next){
+
+try{
+
+localStorage.setItem(key,JSON.stringify(next));
+
+data=next;
+
+$("status").textContent="";
+
+return true
+
+}catch(e){
+
+$("status").textContent="保存できませんでした。端末の設定や空き容量を確認してください。";
+
+return false
+
+}
+
+}
+
+const now=new Date();
+
+function opts(el,a,b,suffix){
+
+el.replaceChildren(...Array.from({length:b-a+1},(_,i)=>new Option((a+i)+suffix,a+i)))
+
+}
+
+opts($("year"),2020,2045,"年");
+
+opts($("mon"),1,12,"月");
+
+$("year").value=now.getFullYear();
+
+$("mon").value=now.getMonth()+1;
+
+function days(){
+
+const old=Number($("day").value)||1,
+
+n=new Date(+$("year").value,+$("mon").value,0).getDate();
+
+opts($("day"),1,n,"日");
+
+$("day").value=Math.min(old,n)
+
+}
+
+days();
+
+$("day").value=now.getDate();
+
+$("year").onchange=$("mon").onchange=days;
+
+$("month").value=now.getFullYear()+"-"+pad(now.getMonth()+1);
+
+$("kind").onchange=()=>{
+
+$("amount").value=prices[kinds.indexOf($("kind").value)]||""
+
+};
+
+$("kind").onchange();
+
+function reset(){
+
+edit=null;
+
+$("site").value="";
+
+$("kind").onchange();
+
+$("save").textContent="現場を登録する";
+
+$("cancel").hidden=true
+
+}
+
+$("cancel").onclick=reset;
+
+$("form").onsubmit=e=>{
+
+e.preventDefault();
+
+const r={
+
+id:edit||Date.now()+"-"+Math.random(),
+
+date:$("year").value+"-"+pad($("mon").value)+"-"+pad($("day").value),
+
+site:$("site").value.trim(),
+
+kind:$("kind").value,
+
+amount:Number($("amount").value)
+
+};
+
+if(!r.site||!Number.isSafeInteger(r.amount)||r.amount<1)return;
+
+const records=edit?data.records.map(x=>x.id===edit?r:x):[...data.records,r];
+
+if(persist({...data,records})){
+
+$("month").value=r.date.slice(0,7);
+
+reset();
+
+render()
+
+}
+
+};
+
+$("month").onchange=render;
+
+$("expense").onchange=()=>{
+
+const v=$("expense").value;
+
+if(v!==""&&(!Number.isSafeInteger(Number(v))||Number(v)<0)){
+
+render();return
+
+}
+
+persist({...data,expenses:{...data.expenses,[$("month").value]:v}});
+
+render()
+
+};
+
+function render(){
+
+const m=$("month").value,
+
+rs=data.records.filter(r=>r.date.slice(0,7)===m),
+
+s=kinds.map(k=>rs.filter(r=>r.kind===k).reduce((a,r)=>a+r.amount,0)),
+
+total=s.reduce((a,b)=>a+b,0),
+
+ex=data.expenses[m]??"";
+
+$("count").textContent=rs.length+"件";
+
+$("total").textContent=yen(total);
+
+$("expense").value=ex;
+
+$("profit").textContent=ex===""?"未計算":yen(total-Number(ex));
+
+let pos=0;
+
+const stops=s.map((v,i)=>{
+
+const start=pos;
+
+pos+=total?v/total*100:0;
+
+return colors[i]+" "+start+"% "+pos+"%"
+
+});
+
+$("pie").style.background=total?"conic-gradient("+stops.join(",")+")":"#ddd";
+
+$("breakdown").replaceChildren(...kinds.map((k,i)=>{
+
+const d=document.createElement("p");
+
+d.textContent=k+"： "+rs.filter(r=>r.kind===k).length+"件 / "+yen(s[i])+" / "+(total?s[i]/total*100:0).toFixed(1)+"%";
+
+d.style.borderLeft="8px solid "+colors[i];
+
+d.style.paddingLeft="8px";
+
+return d
+
+}));
+
+$("records").replaceChildren();
+
+for(const r of rs){
+
+const d=document.createElement("div");
+
+d.className="record";
+
+const t=document.createElement("div");
+
+t.textContent=r.date+"　"+r.kind+"　"+r.site+"　"+yen(r.amount);
+
+d.append(t);
+
+const b=document.createElement("button");
+
+b.textContent="編集";
+
+b.onclick=()=>{
+
+edit=r.id;
+
+const [y,m,d]=r.date.split("-");
+
+$("year").value=+y;
+
+$("mon").value=+m;
+
+days();
+
+$("day").value=+d;
+
+$("site").value=r.site;
+
+$("kind").value=r.kind;
+
+$("amount").value=r.amount;
+
+$("save").textContent="変更を確定";
+
+$("cancel").hidden=false;
+
+window.scrollTo(0,0)
+
+};
+
+const del=document.createElement("button");
+
+del.textContent="削除";
+
+del.onclick=()=>{
+
+if(confirm("この現場を削除しますか？")&&persist({...data,records:data.records.filter(x=>x.id!==r.id)})){
+
+if(edit===r.id)reset();
+
+render()
+
+}
+
+};
+
+d.append(b,del);
+
+$("records").append(d)
+
+}
+
+}
+
+$("export").onclick=()=>{
+
+const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:"application/json"}));
+
+const a=document.createElement("a");
+
+a.href=url;
+
+a.download="golitech-backup-"+$("month").value+".json";
+
+a.click();
+
+setTimeout(()=>URL.revokeObjectURL(url),1000)
+
+};
+
+$("import").onchange=async e=>{
+
+try{
+
+const f=e.target.files[0];
+
+if(!f)return;
+
+const x=JSON.parse(await f.text());
+
+if(!x||!Array.isArray(x.records)||!x.expenses||typeof x.expenses!=="object"||Array.isArray(x.expenses)||!x.records.every(r=>typeof r.id==="string"&&typeof r.site==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(r.date)&&kinds.includes(r.kind)&&Number.isSafeInteger(r.amount)&&r.amount>0)||!Object.entries(x.expenses).every(([k,v])=>/^\d{4}-\d{2}$/.test(k)&&(v===""||Number.isSafeInteger(Number(v))&&Number(v)>=0)))throw Error();
+
+if(confirm("現在のデータを置き換えますか？")&&persist(x)){
+
+reset();
+
+render()
+
+}
+
+}catch(e){
+
+alert("バックアップを読み込めませんでした。")
+
+}finally{
+
+$("import").value=""
+
+}
+
+};
+
+render();
+
+</script>
+
+</html>
